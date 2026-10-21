@@ -46,7 +46,8 @@ STATIC_DIR = BASE_DIR / "static"  # the chat UI (index.html), served by main.py 
 CHUNK_FILES = [
     CHUNKS_FILE,  # the Constitution (produced by chunk_constitution.py)
     DATA_DIR / "criminal_code_chunks.jsonl",  # Criminal Code ss.1-521 (chunk_criminal_code.py)
-    DATA_DIR / "evidence_act_chunks.jsonl",   # Evidence Act ss.1-230 (chunk_evidence_act.py)
+    DATA_DIR / "evidence_act_2011_chunks.jsonl",  # Evidence Act 2011 (the correct, current edition - see chunk_evidence_act_2011.py)
+    # DATA_DIR / "evidence_act_chunks.jsonl", # REPLACED: this was the old, repealed Cap E14 Act - see chunk_evidence_act.py's docstring
     DATA_DIR / "labour_act_chunks.jsonl",     # Labour Act ss.1-92 (chunk_labour_act.py) - OCR source, see its docstring
     DATA_DIR / "acja_chunks.jsonl",           # Administration of Criminal Justice Act ss.1-495 (chunk_acja.py)
     DATA_DIR / "ndpa_chunks.jsonl",           # Nigeria Data Protection Act ss.1-66 (chunk_ndpa.py) - OCR source
