@@ -1,10 +1,37 @@
 # Nigerian Law AI
 
+## Overview
+
 Nigerian Law AI is a FastAPI app for asking plain-language questions about a local collection of Nigerian statutes. It retrieves excerpts before asking an OpenRouter model to answer from them. You can also search the excerpts directly without calling the language model.
 
-**Retrieve → Ground → Verify:** [`retrieval.py`](retrieval.py) searches the local index. [`main.py`](main.py) sends the question and numbered excerpts to the model, asking it to answer only from those excerpts and cite them as `[1]`, `[2]`, etc. If nothing is retrieved, the API returns a no-information response without calling the model. If an answer lacks valid citations or cites a number outside the supplied excerpts, the API replaces the displayed answer with a fallback and returns source passages. This checks **citation numbers**, not whether an excerpt actually supports a claim. The database is limited; this is legal information, not legal advice.
+## Problem Statement
 
-## What is indexed?
+Finding a relevant section can be difficult when you know the question but not the statute or section number. A generated answer alone doesn't tell you what the law says or whether the collection covers the question. This tool lets readers see the passages that were retrieved and check the source wording themselves.
+
+**Key Features**
+
+- Look up a named section or search by meaning across the indexed statutes.
+- Ask a question in the web chat and inspect numbered excerpts with source, section, and page information.
+- Search directly through the API without a model call, or use the local retrieval CLI without an OpenRouter key.
+
+The database is limited; this is legal information, not legal advice.
+
+## Tech Stack
+
+- Python, FastAPI, and Uvicorn for the API; plain HTML, CSS, and JavaScript for the chat UI.
+- Sentence Transformers (`all-MiniLM-L6-v2`) and NumPy for local semantic search.
+- pypdf, Poppler, and Tesseract for extracting or regenerating source text.
+- OpenRouter through the OpenAI Python SDK for generated answers.
+
+## Deployment
+
+Local operation is documented below. The repository does not include a hosting configuration or public deployment URL. The FastAPI server serves both the API and the static chat at `/ui/` and requires an OpenRouter key at startup.
+
+## Architecture & Design Decisions
+
+**Retrieve → Ground → Verify:** [`retrieval.py`](retrieval.py) searches the local index. [`main.py`](main.py) sends the question and numbered excerpts to the model, asking it to answer only from those excerpts and cite them as `[1]`, `[2]`, etc. If nothing is retrieved, the API returns a no-information response without calling the model. If an answer lacks valid citations or cites a number outside the supplied excerpts, the API replaces the displayed answer with a fallback and returns source passages. This checks **citation numbers**, not whether an excerpt actually supports a claim.
+
+### What is indexed?
 
 The configured inputs are [`CHUNK_FILES`](config.py) and [`data/laws.json`](data/laws.json) (currently empty). The ranges below describe the source scope, not a guarantee that every section is independently searchable or that the text reflects later amendments.
 
@@ -20,7 +47,7 @@ The configured inputs are [`CHUNK_FILES`](config.py) and [`data/laws.json`](data
 
 See the [Evidence Act](chunk_evidence_act_2011.py), [Labour Act](chunk_labour_act.py), [NDPA](chunk_ndpa.py), and [Police Act](chunk_police_act.py) chunkers for source-specific limitations. Double-check precise wording against a clean authoritative copy, especially for OCR sources. A PDF being present at the repository root does not make it searchable.
 
-## Architecture
+### Data flow
 
 ```mermaid
 flowchart TD
@@ -40,7 +67,7 @@ flowchart TD
     llm -->|Answer for citation check| api
 ```
 
-## Chunking, embeddings, and retrieval
+### Chunking, embeddings, and retrieval
 
 1. **Extract and split by section.** [`extract_law.py`](extract_law.py) uses `pypdf` to extract the Constitution with page markers. [`chunk_constitution.py`](chunk_constitution.py) separates Constitute topic tags from the law text and packs paragraphs within each section or schedule group. The other chunkers handle their own PDFs and split long sections at punctuation or word boundaries where possible. `MAX_CHUNK_CHARS = 700` is the target for text pieces, leaving room for headings and metadata in MiniLM's roughly 256-token input window; it is not a token limit or a guarantee against truncation.
 2. **Build one index.** [`build_index.py`](build_index.py) converts chunk rows and any `laws.json` entries to a common record format. It embeds the source name, reference, title and up to five topic tags before the passage text using `all-MiniLM-L6-v2`. The tags help matching and are not appended to the passage text shown as law. The build writes records and normalized NumPy vectors in the same order, plus the model name and record count in `meta.json`.
@@ -63,7 +90,7 @@ First record in [`data/index/records.jsonl`](data/index/records.jsonl), with onl
 }
 ```
 
-## Run locally
+### Run locally
 
 From the repository root:
 
@@ -93,7 +120,7 @@ uvicorn main:app --reload
 
 Open the [chat UI](http://127.0.0.1:8000/ui/) or [API docs](http://127.0.0.1:8000/docs). The app checks for a key at startup, so even its retrieval-only HTTP route needs the app to have a key configured. For keyless retrieval, use `Retriever().search(...)` as below or run `python retrieval.py "your question"` to inspect matches. The CLI deliberately sets `min_score=0.0` for tuning and can show results the API would discard.
 
-### HTTP API
+#### HTTP API
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
@@ -102,7 +129,7 @@ Open the [chat UI](http://127.0.0.1:8000/ui/) or [API docs](http://127.0.0.1:800
 | `GET /laws/search` | Query string: `query` (required), `top_k` (optional integer, 1–10, default 5) | List of index records with `score`, `expanded`, and `truncated` added; empty when nothing matches. No LLM call. |
 | `POST /ask` | JSON `{"question": "What does section 37 of the Constitution say?"}` (3–500 characters) | `{question, answer, grounded, sources, disclaimer}`. Each source has `{n, source, reference, title, pages, score, text}`. A no-information response has empty `sources`; if citation verification fails, the response also includes `raw_model_answer` and `warning`. An OpenRouter request failure caught by the app returns HTTP 502 with `detail`. |
 
-## Sample queries: actual retrieval output
+### Sample queries: actual retrieval output
 
 These are local retrieval results from the checked-in index, **not generated legal answers**. The script uses the same default score cutoff as the API. It prints the top two of the returned passages, rounds scores to three decimals, and collapses whitespace and clips long excerpts at 240 characters. OCR artifacts are left as retrieved.
 
@@ -171,3 +198,20 @@ No OpenRouter key was available for this run, so no model-generated answers are 
 ```text
 RuntimeError: OPENROUTER_API_KEY is not set. Create a file named '.env' (with the dot) containing:  OPENROUTER_API_KEY=your-key
 ```
+
+## Current Status
+
+The chat UI, retrieval API, and citation-checked Q&A are implemented. The checked-in index has 3,491 records from seven sources, with the coverage and OCR limits listed above. The [sample queries](#sample-queries-actual-retrieval-output) demonstrate retrieval separately from model generation.
+
+## Future Improvements
+
+- Make the Constitution extraction and chunking reproducible from the bundled PDF before replacing the current chunks.
+- Re-index OCR-heavy sources from cleaner copies where available and check for sections lost or joined during extraction.
+
+## Why This Project Exists
+
+Statute research should let readers start with a plain-language question and end with text they can verify. Showing what was retrieved, and where the collection falls short, gives readers a starting point without presenting generated text as legal advice.
+
+## Author
+
+Built by [Moses Agiga Ikpe](https://github.com/Hash-Noone), who lists Nigerian Law AI on his [portfolio page](https://github.com/Hash-Noone/learn2earn-agreement-rag/blob/main/static/about.html).
